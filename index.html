@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Onslow Square Tennis — Court Availability</title>
+    <meta name="description" content="Live read-only tennis court availability for Onslow Square Tennis across the next 8 days.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="./styles.css">
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="site-header">
+        <div class="brand-block">
+          <div class="club-mark" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 26 26" fill="none">
+              <circle cx="13" cy="13" r="11" stroke="currentColor" stroke-width="1.8" />
+              <path d="M5.5 6.5C8.5 9.2 8.5 16.8 5.5 19.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+              <path d="M20.5 6.5C17.5 9.2 17.5 16.8 20.5 19.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+            </svg>
+          </div>
+          <div>
+            <h1 id="clubTitle">Onslow Square Tennis</h1>
+            <p class="subtitle">Court availability · 8-day schedule (London time)</p>
+          </div>
+        </div>
+
+        <div class="freshness-panel">
+          <div class="freshness-meta">
+            <span class="freshness-label">Last checked</span>
+            <strong id="lastUpdatedText">Loading...</strong>
+          </div>
+          <button id="refreshBtn" class="refresh-button" type="button">
+            <svg class="refresh-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M20 12a8 8 0 1 1-2.34-5.66L20 8.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M20 4v4.5h-4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span id="refreshBtnLabel">Refresh</span>
+          </button>
+        </div>
+      </header>
+
+      <div id="liveBanner" class="live-banner hidden" role="status" aria-live="polite">
+        <span class="live-spinner" aria-hidden="true"></span>
+        <span id="liveBannerText">Checking court availability...</span>
+      </div>
+
+      <section class="summary-strip" aria-label="Availability highlights">
+        <article class="summary-card">
+          <span class="summary-label">Next available</span>
+          <strong id="nextAvailableValue" class="summary-value">—</strong>
+          <button id="jumpNextBtn" class="text-link hidden" type="button">View day →</button>
+        </article>
+        <article class="summary-card">
+          <span class="summary-label">Open hours (8 days)</span>
+          <strong id="totalOpenValue" class="summary-value">—</strong>
+          <span id="todayOpenSub" class="summary-sub"></span>
+        </article>
+        <article class="summary-card">
+          <span class="summary-label">Best availability</span>
+          <strong id="bestDayValue" class="summary-value">—</strong>
+          <span id="bestDaySub" class="summary-sub"></span>
+        </article>
+      </section>
+
+      <section class="toolbar" aria-label="Schedule filters">
+        <div class="toolbar-left">
+          <div class="segmented-control" role="tablist" aria-label="View mode">
+            <button id="viewWeekBtn" class="segment active" type="button" role="tab" aria-selected="true">Week grid</button>
+            <button id="viewDayBtn" class="segment" type="button" role="tab" aria-selected="false">Day view</button>
+          </div>
+
+          <div id="courtFilterGroup" class="court-filters hidden" role="group" aria-label="Filter by court"></div>
+        </div>
+
+        <div class="toolbar-right">
+          <label class="switch-control" for="availableOnlyToggle">
+            <input id="availableOnlyToggle" type="checkbox">
+            <span class="switch-track" aria-hidden="true"></span>
+            <span class="switch-label">Open slots only</span>
+          </label>
+        </div>
+      </section>
+
+      <div class="legend" aria-label="Status legend">
+        <span class="legend-item"><i class="swatch swatch-available"></i>Available</span>
+        <span class="legend-item"><i class="swatch swatch-booked"></i>Booked</span>
+        <span class="legend-item"><i class="swatch swatch-unavailable"></i>Not open</span>
+        <span class="legend-item"><i class="swatch swatch-past"></i>Past</span>
+      </div>
+
+      <main id="scheduleMount" class="schedule-mount" aria-live="polite">
+        <div class="loading-state">
+          <div class="loading-bar"></div>
+          <p>Loading court schedule...</p>
+        </div>
+      </main>
+
+      <footer class="site-footer">
+        <p id="footerScheduleNote">
+          Read-only availability mirror. No member names or account details are displayed. Refreshes automatically every 3 hours.
+        </p>
+      </footer>
+    </div>
+
+    <script src="./config.js"></script>
+    <script src="./app.js" type="module"></script>
+  </body>
+</html>
