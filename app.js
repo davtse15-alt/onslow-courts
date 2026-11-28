@@ -1,25 +1,35 @@
 const CONFIG = {
   dataUrl: "./data/availability.json",
-  refreshApiUrl: "",
-  autoRefreshAfterMinutes: 15,
+  liveApiUrl: "",
   ...(window.ONSLOW_VIEWER_CONFIG || {})
 };
 
+const STORAGE_KEY = "onslow_courts_access_password";
+
 const state = {
   snapshot: null,
+  password: "",
   viewMode: window.matchMedia("(max-width: 680px)").matches ? "day" : "week",
   selectedDayIndex: 0,
   selectedCourt: "ALL",
   availableOnly: false,
-  refreshInFlight: false,
-  autoRefreshTriggered: false
+  refreshInFlight: false
 };
 
 const els = {
+  authGate: document.getElementById("authGate"),
+  authForm: document.getElementById("authForm"),
+  passwordInput: document.getElementById("passwordInput"),
+  rememberPassword: document.getElementById("rememberPassword"),
+  unlockBtn: document.getElementById("unlockBtn"),
+  unlockBtnLabel: document.getElementById("unlockBtnLabel"),
+  authError: document.getElementById("authError"),
+  appShell: document.getElementById("appShell"),
   clubTitle: document.getElementById("clubTitle"),
   lastUpdatedText: document.getElementById("lastUpdatedText"),
   refreshBtn: document.getElementById("refreshBtn"),
   refreshBtnLabel: document.getElementById("refreshBtnLabel"),
+  lockBtn: document.getElementById("lockBtn"),
   liveBanner: document.getElementById("liveBanner"),
   liveBannerText: document.getElementById("liveBannerText"),
   nextAvailableValue: document.getElementById("nextAvailableValue"),
@@ -35,6 +45,10 @@ const els = {
   scheduleMount: document.getElementById("scheduleMount"),
   footerScheduleNote: document.getElementById("footerScheduleNote")
 };
+
+function getLiveApiBase() {
+  return String(CONFIG.liveApiUrl || CONFIG.refreshApiUrl || "").trim().replace(/\/+$/, "");
+}
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -136,9 +150,31 @@ function hideBanner() {
   els.liveBanner.classList.add("hidden");
 }
 
+function showAuthError(message) {
+  els.authError.textContent = message;
+  els.authError.classList.remove("hidden");
+}
+
+function hideAuthError() {
+  els.authError.classList.add("hidden");
+}
+
+function showLockScreen() {
+  document.title = "Court Availability";
+  els.appShell.classList.add("hidden");
+  els.authGate.classList.remove("hidden");
+  els.passwordInput.value = "";
+  els.passwordInput.focus();
+}
+
+function showAppShell() {
+  els.authGate.classList.add("hidden");
+  els.appShell.classList.remove("hidden");
+}
+
 function updateFreshnessDisplay() {
   if (!state.snapshot?.generatedAt) {
-    els.lastUpdatedText.textContent = "Waiting for first sync";
+    els.lastUpdatedText.textContent = "Waiting for data";
     return;
   }
   const rel = relativeTimeLabel(state.snapshot.generatedAt);
@@ -214,14 +250,10 @@ function renderSummary() {
   }
 
   els.totalOpenValue.textContent = `${totalOpen} ${totalOpen === 1 ? "hour" : "hours"}`;
-  els.todayOpenSub.textContent = todayOpen > 0
-    ? `${todayOpen} open today`
-    : "No open slots left today";
+  els.todayOpenSub.textContent = todayOpen > 0 ? `${todayOpen} open today` : "No open slots left today";
 
   if (bestDay && bestDay.openCount > 0) {
-    const label = bestDay.index <= 1
-      ? dayHeadingLabel(bestDay.day, bestDay.index)
-      : bestDay.day.label;
+    const label = bestDay.index <= 1 ? dayHeadingLabel(bestDay.day, bestDay.index) : bestDay.day.label;
     els.bestDayValue.textContent = label;
     els.bestDaySub.textContent = `${bestDay.openCount} open ${bestDay.openCount === 1 ? "slot" : "slots"}`;
   } else {
@@ -447,6 +479,7 @@ function renderAll() {
   if (!state.snapshot) return;
   if (state.snapshot.clubName) {
     els.clubTitle.textContent = state.snapshot.clubName;
+    document.title = `${state.snapshot.clubName} — Court Availability`;
   }
   updateFreshnessDisplay();
   renderCourtFilters();
@@ -454,7 +487,31 @@ function renderAll() {
   renderSchedule();
 }
 
-async function fetchSnapshot() {
+async function fetchLiveFromWorker(password, { force = false } = {}) {
+  const apiBase = getLiveApiBase();
+  const url = `${apiBase}/availability${force ? "?force=1" : ""}`;
+  const response = await fetch(url, {
+    method: "GET",
+    cache: "no-store",
+    headers: {
+      Accept: "application/json",
+      "X-Access-Password": password
+    }
+  });
+
+  const data = await response.json().catch(() => ({}));
+  if (response.status === 401) {
+    const err = new Error(data.error || "Incorrect password.");
+    err.unauthorized = true;
+    throw err;
+  }
+  if (!response.ok) {
+    throw new Error(data.error || `Live refresh failed (HTTP ${response.status}).`);
+  }
+  return data;
+}
+
+async function fetchStaticSnapshot() {
   const url = new URL(CONFIG.dataUrl, window.location.href);
   url.searchParams.set("t", String(Date.now()));
   const response = await fetch(url, { cache: "no-store" });
@@ -464,104 +521,38 @@ async function fetchSnapshot() {
   return response.json();
 }
 
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function triggerLiveRefresh({ automatic = false } = {}) {
+async function handleRefreshClick() {
   if (state.refreshInFlight) return;
   state.refreshInFlight = true;
   els.refreshBtn.disabled = true;
   els.refreshBtn.classList.add("is-spinning");
-  els.refreshBtnLabel.textContent = "Checking...";
+  els.refreshBtnLabel.textContent = "Refreshing...";
 
-  const previousGeneratedAt = state.snapshot?.generatedAt || "";
-  const apiBase = String(CONFIG.refreshApiUrl || "").replace(/\/+$/, "");
-
+  const apiBase = getLiveApiBase();
   try {
-    if (!apiBase) {
-      showBanner("Checking for the latest published court snapshot...");
-      const fresh = await fetchSnapshot();
+    if (apiBase) {
+      showBanner("Fetching live court availability from Onslow Square...");
+      const fresh = await fetchLiveFromWorker(state.password, { force: true });
       state.snapshot = fresh;
       renderAll();
-      if (fresh.generatedAt && fresh.generatedAt !== previousGeneratedAt) {
-        showBanner("Loaded newer court availability!", "done");
-      } else {
-        showBanner("Showing the latest published snapshot (auto-refreshes every 3 hours).", "done");
-      }
-      setTimeout(hideBanner, 4500);
-      return;
-    }
-
-    showBanner(
-      automatic
-        ? "Snapshot is older than 15 mins — requesting a fresh live check from Onslow Square..."
-        : "Requesting a fresh live check from Onslow Square..."
-    );
-
-    const triggerResp = await fetch(`${apiBase}/refresh`, {
-      method: "POST",
-      headers: { Accept: "application/json" }
-    });
-    const triggerData = await triggerResp.json().catch(() => ({}));
-    if (!triggerResp.ok) {
-      throw new Error(triggerData.error || `Refresh request failed (HTTP ${triggerResp.status}).`);
-    }
-
-    if (triggerData.status === "cooldown") {
-      const fresh = await fetchSnapshot().catch(() => null);
-      if (fresh) {
-        state.snapshot = fresh;
-        renderAll();
-      }
-      showBanner(
-        `Courts were just checked ${triggerData.secondsAgo ?? "moments"}s ago — showing the latest data.`,
-        "done"
-      );
-      setTimeout(hideBanner, 5000);
-      return;
-    }
-
-    showBanner("Live check running — reading all 8 days from Onslow Square (~35–50 seconds)...");
-
-    const deadline = Date.now() + 140000;
-    let updated = false;
-    while (Date.now() < deadline) {
-      await sleep(4500);
-      try {
-        const statusResp = await fetch(`${apiBase}/status`, { cache: "no-store" });
-        if (statusResp.ok) {
-          const statusData = await statusResp.json();
-          if (statusData.status === "in_progress") {
-            showBanner("Reading Onslow Square booking grid (8 days)...");
-          } else if (statusData.status === "completed") {
-            if (statusData.conclusion && statusData.conclusion !== "success") {
-              throw new Error(`Live check ended with status: ${statusData.conclusion}.`);
-            }
-            showBanner("Publishing refreshed schedule to the page...");
-          }
-        }
-      } catch (pollErr) {
-        if (/Live check ended/.test(pollErr.message)) throw pollErr;
-      }
-
-      const fresh = await fetchSnapshot().catch(() => null);
-      if (fresh && fresh.generatedAt && fresh.generatedAt !== previousGeneratedAt) {
-        state.snapshot = fresh;
-        renderAll();
-        updated = true;
-        break;
-      }
-    }
-
-    if (updated) {
-      showBanner("Court availability updated just now!", "done");
-      setTimeout(hideBanner, 5000);
+      showBanner("Court availability refreshed live just now!", "done");
+      setTimeout(hideBanner, 3500);
     } else {
-      showBanner("Refresh completed in the background — click Refresh in a moment if the timestamp hasn't updated yet.", "done");
-      setTimeout(hideBanner, 7000);
+      showBanner("Checking latest published snapshot...");
+      const fresh = await fetchStaticSnapshot();
+      state.snapshot = fresh;
+      renderAll();
+      showBanner("Showing latest published snapshot (auto-updates every 3 hours).", "done");
+      setTimeout(hideBanner, 4500);
     }
   } catch (error) {
+    if (error.unauthorized) {
+      localStorage.removeItem(STORAGE_KEY);
+      state.password = "";
+      showLockScreen();
+      showAuthError("Password changed or expired. Please enter the password again.");
+      return;
+    }
     showBanner(error.message || "Could not refresh court availability right now.", "error");
   } finally {
     state.refreshInFlight = false;
@@ -571,13 +562,36 @@ async function triggerLiveRefresh({ automatic = false } = {}) {
   }
 }
 
-async function init() {
-  const apiBase = String(CONFIG.refreshApiUrl || "").trim();
-  els.refreshBtnLabel.textContent = apiBase ? "Refresh live" : "Refresh";
-  if (apiBase) {
-    els.footerScheduleNote.textContent =
-      "Read-only availability mirror. No member names or account details are displayed. Refreshes automatically every 3 hours or on demand via Refresh live.";
+async function unlockWithPassword(password, remember) {
+  hideAuthError();
+  els.unlockBtn.disabled = true;
+  els.unlockBtnLabel.textContent = "Checking live courts...";
+
+  try {
+    const data = await fetchLiveFromWorker(password, { force: false });
+    state.password = password;
+    state.snapshot = data;
+    if (remember) {
+      localStorage.setItem(STORAGE_KEY, password);
+    } else {
+      localStorage.removeItem(STORAGE_KEY);
+    }
+    showAppShell();
+    renderAll();
+  } catch (error) {
+    if (error.unauthorized) {
+      localStorage.removeItem(STORAGE_KEY);
+    }
+    showLockScreen();
+    showAuthError(error.message || "Could not unlock schedule.");
+  } finally {
+    els.unlockBtn.disabled = false;
+    els.unlockBtnLabel.textContent = "Unlock live schedule";
   }
+}
+
+async function init() {
+  const apiBase = getLiveApiBase();
 
   els.viewWeekBtn.addEventListener("click", () => setViewMode("week"));
   els.viewDayBtn.addEventListener("click", () => setViewMode("day"));
@@ -585,33 +599,62 @@ async function init() {
     state.availableOnly = Boolean(event.target.checked);
     renderSchedule();
   });
-  els.refreshBtn.addEventListener("click", () => triggerLiveRefresh({ automatic: false }));
+  els.refreshBtn.addEventListener("click", handleRefreshClick);
+
+  els.lockBtn.addEventListener("click", () => {
+    localStorage.removeItem(STORAGE_KEY);
+    state.password = "";
+    state.snapshot = null;
+    hideBanner();
+    showLockScreen();
+  });
+
+  els.authForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const pwd = els.passwordInput.value.trim();
+    if (!pwd) return;
+    unlockWithPassword(pwd, Boolean(els.rememberPassword.checked));
+  });
 
   setViewMode(state.viewMode);
 
-  try {
-    state.snapshot = await fetchSnapshot();
-    renderAll();
+  if (apiBase) {
+    els.refreshBtnLabel.textContent = "Refresh live";
+    els.lockBtn.classList.remove("hidden");
+    els.footerScheduleNote.textContent =
+      "Private read-only availability view. No member names or account details are displayed. Click Refresh live anytime for real-time courts.";
 
-    // If an on-demand worker is connected and data is older than threshold, trigger automatically on load.
-    const thresholdMins = Number(CONFIG.autoRefreshAfterMinutes || 0);
-    if (apiBase && thresholdMins > 0 && !state.autoRefreshTriggered && state.snapshot?.generatedAt) {
-      const ageMins = (Date.now() - Date.parse(state.snapshot.generatedAt)) / 60000;
-      if (Number.isFinite(ageMins) && ageMins >= thresholdMins) {
-        state.autoRefreshTriggered = true;
-        triggerLiveRefresh({ automatic: true });
-      }
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      await unlockWithPassword(saved, true);
+    } else {
+      showLockScreen();
     }
-  } catch (error) {
-    els.scheduleMount.innerHTML = `
-      <div class="empty-state">
-        <p><strong>Waiting for the first availability snapshot.</strong></p>
-        <p>${escapeHtml(error.message)}</p>
-      </div>
-    `;
+  } else {
+    els.refreshBtnLabel.textContent = "Refresh";
+    els.footerScheduleNote.textContent =
+      "Read-only availability mirror. No member names or account details are displayed. Refreshes automatically every 3 hours.";
+    showAppShell();
+    try {
+      state.snapshot = await fetchStaticSnapshot();
+      renderAll();
+    } catch (error) {
+      els.scheduleMount.innerHTML = `
+        <div class="empty-state">
+          <p><strong>Waiting for the first availability snapshot.</strong></p>
+          <p>${escapeHtml(error.message)}</p>
+        </div>
+      `;
+    }
   }
 
-  setInterval(updateFreshnessDisplay, 30000);
+  setInterval(() => {
+    updateFreshnessDisplay();
+    if (state.snapshot) {
+      renderSummary();
+      renderSchedule();
+    }
+  }, 30000);
 }
 
 init();
