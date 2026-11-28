@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "clubName": "Onslow Square Tennis",
   "timezone": "Europe/London",
-  "generatedAt": "2026-11-28T16:15:22.665Z",
+  "generatedAt": "2026-11-28T16:18:38.587Z",
   "daysCount": 8,
   "courts": [
     "Court 1"
@@ -23,7 +23,7 @@
     "20:00"
   ],
   "summary": {
-    "totalAvailable": 44
+    "totalAvailable": 39
   },
   "days": [
     {
@@ -39,12 +39,12 @@
             {
               "time": "08:00",
               "endTime": "09:00",
-              "status": "available"
+              "status": "past"
             },
             {
               "time": "09:00",
               "endTime": "10:00",
-              "status": "available"
+              "status": "past"
             },
             {
               "time": "10:00",
@@ -59,7 +59,7 @@
             {
               "time": "12:00",
               "endTime": "13:00",
-              "status": "available"
+              "status": "past"
             },
             {
               "time": "13:00",
@@ -69,12 +69,12 @@
             {
               "time": "14:00",
               "endTime": "15:00",
-              "status": "available"
+              "status": "past"
             },
             {
               "time": "15:00",
               "endTime": "16:00",
-              "status": "available"
+              "status": "past"
             },
             {
               "time": "16:00",

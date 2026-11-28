@@ -82,6 +82,36 @@ function dayShortDate(day) {
   return parts.length >= 3 ? `${parts[1]} ${parts[2]}` : day.displayDate;
 }
 
+function getLondonNowParts(timezone = "Europe/London") {
+  const formatter = new Intl.DateTimeFormat("en-GB", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+  });
+  const parts = Object.fromEntries(formatter.formatToParts(new Date()).map((p) => [p.type, p.value]));
+  const hour = parts.hour === "24" ? "00" : parts.hour;
+  return {
+    isoDate: `${parts.year}-${parts.month}-${parts.day}`,
+    hhmm: `${hour}:${parts.minute}`
+  };
+}
+
+function effectiveSlotStatus(day, slot) {
+  const rawStatus = slot?.status || "unavailable";
+  if (rawStatus !== "available") return rawStatus;
+  const tz = state.snapshot?.timezone || "Europe/London";
+  const now = getLondonNowParts(tz);
+  if (day?.date && day.date < now.isoDate) return "past";
+  if (day?.date === now.isoDate && slot?.endTime && slot.endTime !== "00:00" && slot.endTime <= now.hhmm) {
+    return "past";
+  }
+  return rawStatus;
+}
+
 function statusDisplayText(status) {
   switch (status) {
     case "available":
@@ -131,7 +161,7 @@ function findNextAvailable(snapshot, courtFilter) {
     for (const court of day.courts || []) {
       if (courtFilter !== "ALL" && court.name !== courtFilter) continue;
       for (const slot of court.slots || []) {
-        if (slot.status === "available") {
+        if (effectiveSlotStatus(day, slot) === "available") {
           openSlots.push({ dayIndex: d, day, court: court.name, slot });
         }
       }
@@ -159,7 +189,7 @@ function renderSummary() {
     let dayOpen = 0;
     for (const court of day.courts || []) {
       if (!courtSet.has(court.name)) continue;
-      dayOpen += (court.slots || []).filter((s) => s.status === "available").length;
+      dayOpen += (court.slots || []).filter((s) => effectiveSlotStatus(day, s) === "available").length;
     }
     totalOpen += dayOpen;
     if (idx === 0) todayOpen = dayOpen;
@@ -241,7 +271,7 @@ function renderWeekView() {
     .map((courtName) => {
       const dayOpenCounts = days.map((day) => {
         const courtObj = (day.courts || []).find((c) => c.name === courtName);
-        return (courtObj?.slots || []).filter((s) => s.status === "available").length;
+        return (courtObj?.slots || []).filter((s) => effectiveSlotStatus(day, s) === "available").length;
       });
       const totalCourtOpen = dayOpenCounts.reduce((a, b) => a + b, 0);
 
@@ -269,7 +299,7 @@ function renderWeekView() {
             .map((day) => {
               const courtObj = (day.courts || []).find((c) => c.name === courtName);
               const slot = (courtObj?.slots || []).find((s) => s.time === time);
-              const status = slot?.status || "unavailable";
+              const status = effectiveSlotStatus(day, slot);
               if (status === "available") rowHasOpen = true;
               const dimmed = state.availableOnly && status !== "available" ? "is-dimmed" : "";
               const label = status === "available" ? time : statusDisplayText(status);
@@ -336,7 +366,7 @@ function renderDayView() {
     .map((day, idx) => {
       const openCount = (day.courts || [])
         .filter((c) => visibleCourts.has(c.name))
-        .reduce((sum, c) => sum + (c.slots || []).filter((s) => s.status === "available").length, 0);
+        .reduce((sum, c) => sum + (c.slots || []).filter((s) => effectiveSlotStatus(day, s) === "available").length, 0);
       const active = idx === state.selectedDayIndex ? "active" : "";
       return `
         <button class="day-tab ${active}" type="button" data-day-index="${idx}">
@@ -353,16 +383,18 @@ function renderDayView() {
 
   const cardsHtml = courts
     .map((court) => {
-      const slots = (court.slots || []).filter((slot) => !state.availableOnly || slot.status === "available");
-      const openCount = (court.slots || []).filter((s) => s.status === "available").length;
+      const slots = (court.slots || [])
+        .map((slot) => ({ ...slot, effectiveStatus: effectiveSlotStatus(activeDay, slot) }))
+        .filter((slot) => !state.availableOnly || slot.effectiveStatus === "available");
+      const openCount = (court.slots || []).filter((s) => effectiveSlotStatus(activeDay, s) === "available").length;
 
       const listHtml = slots.length
         ? `<ul class="day-slot-list">${slots
             .map(
               (slot) => `
-              <li class="day-slot-row status-${escapeHtml(slot.status)}">
+              <li class="day-slot-row status-${escapeHtml(slot.effectiveStatus)}">
                 <span class="day-slot-time">${escapeHtml(slot.time)} – ${escapeHtml(slot.endTime)}</span>
-                <span class="day-slot-status">${escapeHtml(statusDisplayText(slot.status))}</span>
+                <span class="day-slot-status">${escapeHtml(statusDisplayText(slot.effectiveStatus))}</span>
               </li>`
             )
             .join("")}</ul>`
