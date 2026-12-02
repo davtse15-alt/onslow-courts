@@ -32,10 +32,16 @@ const els = {
   lockBtn: document.getElementById("lockBtn"),
   liveBanner: document.getElementById("liveBanner"),
   liveBannerText: document.getElementById("liveBannerText"),
+  summaryStrip: document.getElementById("summaryStrip"),
   nextAvailableValue: document.getElementById("nextAvailableValue"),
   jumpNextBtn: document.getElementById("jumpNextBtn"),
   totalOpenValue: document.getElementById("totalOpenValue"),
   todayOpenSub: document.getElementById("todayOpenSub"),
+  mineSummaryCard: document.getElementById("mineSummaryCard"),
+  totalMineValue: document.getElementById("totalMineValue"),
+  nextMineSub: document.getElementById("nextMineSub"),
+  jumpMineBtn: document.getElementById("jumpMineBtn"),
+  mineLegendItem: document.getElementById("mineLegendItem"),
   bestDayValue: document.getElementById("bestDayValue"),
   bestDaySub: document.getElementById("bestDaySub"),
   viewWeekBtn: document.getElementById("viewWeekBtn"),
@@ -116,7 +122,7 @@ function getLondonNowParts(timezone = "Europe/London") {
 
 function effectiveSlotStatus(day, slot) {
   const rawStatus = slot?.status || "unavailable";
-  if (rawStatus !== "available") return rawStatus;
+  if (rawStatus !== "available" && rawStatus !== "mine") return rawStatus;
   const tz = state.snapshot?.timezone || "Europe/London";
   const now = getLondonNowParts(tz);
   if (day?.date && day.date < now.isoDate) return "past";
@@ -126,12 +132,14 @@ function effectiveSlotStatus(day, slot) {
   return rawStatus;
 }
 
-function statusDisplayText(status) {
+function statusDisplayText(status, { compact = false } = {}) {
   switch (status) {
     case "available":
       return "Open";
+    case "mine":
+      return compact ? "Ours" : "Booked by us";
     case "booked":
-      return "Booked";
+      return compact ? "Booked" : "Booked by others";
     case "past":
       return "Past";
     default:
@@ -190,21 +198,21 @@ function getVisibleCourtNames(snapshot) {
   return [state.selectedCourt];
 }
 
-function findNextAvailable(snapshot, courtFilter) {
+function findNextByStatus(snapshot, courtFilter, targetStatus) {
   for (let d = 0; d < (snapshot.days || []).length; d += 1) {
     const day = snapshot.days[d];
-    const openSlots = [];
+    const matches = [];
     for (const court of day.courts || []) {
       if (courtFilter !== "ALL" && court.name !== courtFilter) continue;
       for (const slot of court.slots || []) {
-        if (effectiveSlotStatus(day, slot) === "available") {
-          openSlots.push({ dayIndex: d, day, court: court.name, slot });
+        if (effectiveSlotStatus(day, slot) === targetStatus) {
+          matches.push({ dayIndex: d, day, court: court.name, slot });
         }
       }
     }
-    if (openSlots.length > 0) {
-      openSlots.sort((a, b) => a.slot.time.localeCompare(b.slot.time));
-      return openSlots[0];
+    if (matches.length > 0) {
+      matches.sort((a, b) => a.slot.time.localeCompare(b.slot.time));
+      return matches[0];
     }
   }
   return null;
@@ -218,6 +226,7 @@ function renderSummary() {
   const courtSet = new Set(courts);
 
   let totalOpen = 0;
+  let totalMine = 0;
   let todayOpen = 0;
   let bestDay = null;
 
@@ -225,7 +234,11 @@ function renderSummary() {
     let dayOpen = 0;
     for (const court of day.courts || []) {
       if (!courtSet.has(court.name)) continue;
-      dayOpen += (court.slots || []).filter((s) => effectiveSlotStatus(day, s) === "available").length;
+      for (const s of court.slots || []) {
+        const st = effectiveSlotStatus(day, s);
+        if (st === "available") dayOpen += 1;
+        if (st === "mine") totalMine += 1;
+      }
     }
     totalOpen += dayOpen;
     if (idx === 0) todayOpen = dayOpen;
@@ -234,7 +247,7 @@ function renderSummary() {
     }
   });
 
-  const next = findNextAvailable(snapshot, state.selectedCourt);
+  const next = findNextByStatus(snapshot, state.selectedCourt, "available");
   if (next) {
     const dayPrefix = dayHeadingLabel(next.day, next.dayIndex);
     const courtSuffix = (snapshot.courts || []).length > 1 ? ` · ${next.court}` : "";
@@ -251,6 +264,31 @@ function renderSummary() {
 
   els.totalOpenValue.textContent = `${totalOpen} ${totalOpen === 1 ? "hour" : "hours"}`;
   els.todayOpenSub.textContent = todayOpen > 0 ? `${todayOpen} open today` : "No open slots left today";
+
+  const showMineCard = Number(snapshot.accountsChecked || 0) > 0 || totalMine > 0;
+  els.mineSummaryCard.classList.toggle("hidden", !showMineCard);
+  els.summaryStrip.classList.toggle("has-four", showMineCard);
+  if (els.mineLegendItem) {
+    els.mineLegendItem.classList.toggle("hidden", !showMineCard);
+  }
+  if (showMineCard) {
+    els.totalMineValue.textContent = `${totalMine} ${totalMine === 1 ? "hour" : "hours"}`;
+    const nextMine = findNextByStatus(snapshot, state.selectedCourt, "mine");
+    if (nextMine) {
+      const dayPrefix = nextMine.dayIndex <= 1
+        ? dayHeadingLabel(nextMine.day, nextMine.dayIndex)
+        : nextMine.day.label;
+      els.nextMineSub.textContent = `Next: ${dayPrefix} ${nextMine.slot.time}`;
+      els.jumpMineBtn.classList.remove("hidden");
+      els.jumpMineBtn.onclick = () => {
+        state.selectedDayIndex = nextMine.dayIndex;
+        setViewMode("day");
+      };
+    } else {
+      els.nextMineSub.textContent = "None booked in next 8 days";
+      els.jumpMineBtn.classList.add("hidden");
+    }
+  }
 
   if (bestDay && bestDay.openCount > 0) {
     const label = bestDay.index <= 1 ? dayHeadingLabel(bestDay.day, bestDay.index) : bestDay.day.label;
@@ -334,7 +372,7 @@ function renderWeekView() {
               const status = effectiveSlotStatus(day, slot);
               if (status === "available") rowHasOpen = true;
               const dimmed = state.availableOnly && status !== "available" ? "is-dimmed" : "";
-              const label = status === "available" ? time : statusDisplayText(status);
+              const label = status === "available" ? time : statusDisplayText(status, { compact: true });
               const tooltip = `${day.label} · ${time}–${slot?.endTime || ""} · ${courtName}: ${statusDisplayText(status)}`;
               return `<td><div class="slot-cell status-${escapeHtml(status)} ${dimmed}" title="${escapeHtml(tooltip)}">${escapeHtml(label)}</div></td>`;
             })

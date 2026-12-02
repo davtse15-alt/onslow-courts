@@ -81,7 +81,7 @@
         <span id="liveBannerText">Checking court availability...</span>
       </div>
 
-      <section class="summary-strip" aria-label="Availability highlights">
+      <section id="summaryStrip" class="summary-strip" aria-label="Availability highlights">
         <article class="summary-card">
           <span class="summary-label">Next available</span>
           <strong id="nextAvailableValue" class="summary-value">—</strong>
@@ -91,6 +91,12 @@
           <span class="summary-label">Open hours (8 days)</span>
           <strong id="totalOpenValue" class="summary-value">—</strong>
           <span id="todayOpenSub" class="summary-sub"></span>
+        </article>
+        <article id="mineSummaryCard" class="summary-card summary-card-mine hidden">
+          <span class="summary-label">Booked by us</span>
+          <strong id="totalMineValue" class="summary-value">—</strong>
+          <span id="nextMineSub" class="summary-sub"></span>
+          <button id="jumpMineBtn" class="text-link hidden" type="button">View day →</button>
         </article>
         <article class="summary-card">
           <span class="summary-label">Best availability</span>
@@ -120,7 +126,8 @@
 
       <div class="legend" aria-label="Status legend">
         <span class="legend-item"><i class="swatch swatch-available"></i>Available</span>
-        <span class="legend-item"><i class="swatch swatch-booked"></i>Booked</span>
+        <span id="mineLegendItem" class="legend-item"><i class="swatch swatch-mine"></i>Booked by us</span>
+        <span class="legend-item"><i class="swatch swatch-booked"></i>Booked by others</span>
         <span class="legend-item"><i class="swatch swatch-unavailable"></i>Not open</span>
         <span class="legend-item"><i class="swatch swatch-past"></i>Past</span>
       </div>

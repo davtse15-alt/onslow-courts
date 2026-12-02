@@ -225,6 +225,19 @@ body {
   gap: 14px;
 }
 
+.summary-strip.has-four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.summary-card-mine {
+  background: #f5f9ff;
+  border-color: #c5dcfb;
+}
+
+.summary-card-mine .summary-value {
+  color: var(--mine-ink);
+}
+
 .summary-card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -426,6 +439,11 @@ body {
   border-color: var(--avail-border);
 }
 
+.swatch-mine {
+  background: var(--mine-bg);
+  border-color: var(--mine-border);
+}
+
 .swatch-booked {
   background: var(--booked-bg);
   border-color: var(--booked-border);
@@ -623,6 +641,18 @@ body {
   transform: translateY(-1px);
 }
 
+.slot-cell.status-mine {
+  background: var(--mine-bg);
+  border-color: var(--mine-border);
+  color: var(--mine-ink);
+  font-weight: 700;
+}
+
+.slot-cell.status-mine:hover {
+  background: var(--mine-bg-hover);
+  transform: translateY(-1px);
+}
+
 .slot-cell.status-booked {
   background: var(--booked-bg);
   border-color: var(--booked-border);
@@ -762,6 +792,12 @@ body {
   background: var(--avail-bg);
   border-color: var(--avail-border);
   color: var(--avail-ink);
+}
+
+.day-slot-row.status-mine {
+  background: var(--mine-bg);
+  border-color: var(--mine-border);
+  color: var(--mine-ink);
 }
 
 .day-slot-row.status-booked {
@@ -981,12 +1017,19 @@ body {
   color: var(--ink);
 }
 
+@media (max-width: 960px) {
+  .summary-strip.has-four {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 780px) {
   .page-shell {
     padding: 18px 14px 40px;
   }
 
-  .summary-strip {
+  .summary-strip,
+  .summary-strip.has-four {
     grid-template-columns: 1fr;
   }
 
