@@ -265,7 +265,9 @@ function renderSummary() {
   els.totalOpenValue.textContent = `${totalOpen} ${totalOpen === 1 ? "hour" : "hours"}`;
   els.todayOpenSub.textContent = todayOpen > 0 ? `${todayOpen} open today` : "No open slots left today";
 
-  const showMineCard = Number(snapshot.accountsChecked || 0) > 0 || totalMine > 0;
+  const accountsConfigured = Number(snapshot.accountsConfigured || 0);
+  const accountsChecked = Number(snapshot.accountsChecked || 0);
+  const showMineCard = accountsConfigured > 0 || accountsChecked > 0 || totalMine > 0;
   els.mineSummaryCard.classList.toggle("hidden", !showMineCard);
   els.summaryStrip.classList.toggle("has-four", showMineCard);
   if (els.mineLegendItem) {
@@ -284,6 +286,9 @@ function renderSummary() {
         state.selectedDayIndex = nextMine.dayIndex;
         setViewMode("day");
       };
+    } else if (accountsConfigured > 0 && accountsChecked < accountsConfigured) {
+      els.nextMineSub.textContent = `Login check: ${accountsChecked}/${accountsConfigured} accounts OK`;
+      els.jumpMineBtn.classList.add("hidden");
     } else {
       els.nextMineSub.textContent = "None booked in next 8 days";
       els.jumpMineBtn.classList.add("hidden");
