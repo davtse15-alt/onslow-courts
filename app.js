@@ -504,10 +504,28 @@ function renderDayView() {
     })
     .join("");
 
+  const existingPicker = els.scheduleMount.querySelector(".day-picker");
+  const prevScrollLeft = existingPicker ? existingPicker.scrollLeft : null;
+
   els.scheduleMount.innerHTML = `
     <div class="day-picker" role="tablist" aria-label="Choose day">${pickerHtml}</div>
     <div class="day-courts-grid">${cardsHtml}</div>
   `;
+
+  const newPicker = els.scheduleMount.querySelector(".day-picker");
+  if (newPicker) {
+    if (prevScrollLeft !== null) {
+      newPicker.scrollLeft = prevScrollLeft;
+    } else {
+      const activeTab = newPicker.querySelector(".day-tab.active");
+      if (activeTab) {
+        newPicker.scrollLeft = Math.max(
+          0,
+          activeTab.offsetLeft - (newPicker.clientWidth - activeTab.offsetWidth) / 2
+        );
+      }
+    }
+  }
 
   els.scheduleMount.querySelectorAll("[data-day-index]").forEach((btn) => {
     btn.addEventListener("click", () => {
