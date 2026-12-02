@@ -5,6 +5,7 @@ const CONFIG = {
 };
 
 const STORAGE_KEY = "onslow_courts_access_password";
+const BOOKING_SESSION_KEY = "onslow_courts_booking_password";
 
 const state = {
   snapshot: null,
@@ -13,7 +14,9 @@ const state = {
   selectedDayIndex: 0,
   selectedCourt: "ALL",
   availableOnly: false,
-  refreshInFlight: false
+  refreshInFlight: false,
+  pendingBooking: null,
+  bookingInFlight: false
 };
 
 const els = {
@@ -49,7 +52,18 @@ const els = {
   courtFilterGroup: document.getElementById("courtFilterGroup"),
   availableOnlyToggle: document.getElementById("availableOnlyToggle"),
   scheduleMount: document.getElementById("scheduleMount"),
-  footerScheduleNote: document.getElementById("footerScheduleNote")
+  footerScheduleNote: document.getElementById("footerScheduleNote"),
+  bookModal: document.getElementById("bookModal"),
+  bookForm: document.getElementById("bookForm"),
+  bookSlotLabel: document.getElementById("bookSlotLabel"),
+  bookQuotaNote: document.getElementById("bookQuotaNote"),
+  bookPasswordInput: document.getElementById("bookPasswordInput"),
+  rememberBookPassword: document.getElementById("rememberBookPassword"),
+  bookError: document.getElementById("bookError"),
+  bookCloseBtn: document.getElementById("bookCloseBtn"),
+  bookCancelBtn: document.getElementById("bookCancelBtn"),
+  bookConfirmBtn: document.getElementById("bookConfirmBtn"),
+  bookConfirmLabel: document.getElementById("bookConfirmLabel")
 };
 
 function getLiveApiBase() {
@@ -384,6 +398,7 @@ function renderWeekView() {
         })
         .join("");
 
+      const canBook = Boolean(getLiveApiBase());
       const bodyRows = times
         .map((time) => {
           let rowHasOpen = false;
@@ -395,7 +410,12 @@ function renderWeekView() {
               if (status === "available") rowHasOpen = true;
               const dimmed = state.availableOnly && status !== "available" ? "is-dimmed" : "";
               const label = status === "available" ? time : statusDisplayText(status, { compact: true });
-              const tooltip = `${day.label} · ${time}–${slot?.endTime || ""} · ${courtName}: ${statusDisplayText(status)}`;
+              const tooltip = status === "available" && canBook
+                ? `Click to book ${courtName} · ${day.label} · ${time}–${slot?.endTime || ""}`
+                : `${day.label} · ${time}–${slot?.endTime || ""} · ${courtName}: ${statusDisplayText(status)}`;
+              if (status === "available" && canBook) {
+                return `<td><button type="button" class="slot-cell status-available slot-bookable ${dimmed}" title="${escapeHtml(tooltip)}" data-book-date="${escapeHtml(day.date)}" data-book-display="${escapeHtml(day.displayDate)}" data-book-label="${escapeHtml(day.label)}" data-book-time="${escapeHtml(time)}" data-book-end="${escapeHtml(slot?.endTime || "")}" data-book-court="${escapeHtml(courtName)}">${escapeHtml(label)}</button></td>`;
+              }
               return `<td><div class="slot-cell status-${escapeHtml(status)} ${dimmed}" title="${escapeHtml(tooltip)}">${escapeHtml(label)}</div></td>`;
             })
             .join("");
@@ -441,6 +461,8 @@ function renderWeekView() {
       setViewMode("day");
     });
   });
+
+  bindBookableSlotButtons();
 }
 
 function renderDayView() {
@@ -453,6 +475,7 @@ function renderDayView() {
 
   if (state.selectedDayIndex >= days.length) state.selectedDayIndex = 0;
   const visibleCourts = new Set(getVisibleCourtNames(snapshot));
+  const canBook = Boolean(getLiveApiBase());
 
   const pickerHtml = days
     .map((day, idx) => {
@@ -482,13 +505,28 @@ function renderDayView() {
 
       const listHtml = slots.length
         ? `<ul class="day-slot-list">${slots
-            .map(
-              (slot) => `
-              <li class="day-slot-row status-${escapeHtml(slot.effectiveStatus)}">
-                <span class="day-slot-time">${escapeHtml(slot.time)} – ${escapeHtml(slot.endTime)}</span>
-                <span class="day-slot-status">${escapeHtml(statusDisplayText(slot.effectiveStatus))}</span>
-              </li>`
-            )
+            .map((slot) => {
+              if (slot.effectiveStatus === "available" && canBook) {
+                return `
+                  <li>
+                    <button type="button" class="day-slot-row status-available slot-bookable"
+                      data-book-date="${escapeHtml(activeDay.date)}"
+                      data-book-display="${escapeHtml(activeDay.displayDate)}"
+                      data-book-label="${escapeHtml(activeDay.label)}"
+                      data-book-time="${escapeHtml(slot.time)}"
+                      data-book-end="${escapeHtml(slot.endTime)}"
+                      data-book-court="${escapeHtml(court.name)}">
+                      <span class="day-slot-time">${escapeHtml(slot.time)} – ${escapeHtml(slot.endTime)}</span>
+                      <span class="day-slot-status">Open · Book →</span>
+                    </button>
+                  </li>`;
+              }
+              return `
+                <li class="day-slot-row status-${escapeHtml(slot.effectiveStatus)}">
+                  <span class="day-slot-time">${escapeHtml(slot.time)} – ${escapeHtml(slot.endTime)}</span>
+                  <span class="day-slot-status">${escapeHtml(statusDisplayText(slot.effectiveStatus))}</span>
+                </li>`;
+            })
             .join("")}</ul>`
         : `<div class="empty-state" style="border:none;border-radius:0;">No open slots for ${escapeHtml(court.name)} on ${escapeHtml(activeDay.label)}.</div>`;
 
@@ -533,6 +571,8 @@ function renderDayView() {
       renderDayView();
     });
   });
+
+  bindBookableSlotButtons();
 }
 
 function setViewMode(mode) {
@@ -668,6 +708,140 @@ async function unlockWithPassword(password, remember) {
   }
 }
 
+function bindBookableSlotButtons() {
+  els.scheduleMount.querySelectorAll("[data-book-display]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      openBookModal({
+        date: btn.dataset.bookDate || "",
+        displayDate: btn.dataset.bookDisplay || "",
+        label: btn.dataset.bookLabel || "",
+        time: btn.dataset.bookTime || "",
+        endTime: btn.dataset.bookEnd || "",
+        court: btn.dataset.bookCourt || "Court 1"
+      });
+    });
+  });
+}
+
+function showBookError(message) {
+  els.bookError.textContent = message;
+  els.bookError.classList.remove("hidden");
+}
+
+function hideBookError() {
+  els.bookError.classList.add("hidden");
+}
+
+function openBookModal(slotInfo) {
+  if (!els.bookModal || state.bookingInFlight) return;
+  state.pendingBooking = slotInfo;
+  hideBookError();
+
+  els.bookSlotLabel.textContent = `${slotInfo.court} · ${slotInfo.label} · ${slotInfo.time} – ${slotInfo.endTime}`;
+
+  const accountsConfigured = Number(state.snapshot?.accountsConfigured || 0);
+  const totalMine = Number(state.snapshot?.summary?.totalMine || 0);
+  if (accountsConfigured > 0) {
+    const maxSlots = accountsConfigured * 3;
+    els.bookQuotaNote.textContent =
+      totalMine >= maxSlots
+        ? `Household limit: ${totalMine} of ${maxSlots} bookings used (may be rejected unless one is cancelled).`
+        : `Household bookings: ${totalMine} of ${maxSlots} used (3 max per account; auto-selects an open account).`;
+  } else {
+    els.bookQuotaNote.textContent = "Requires your Onslow Square password to confirm.";
+  }
+
+  const savedSessionPw = sessionStorage.getItem(BOOKING_SESSION_KEY) || "";
+  els.bookPasswordInput.value = savedSessionPw;
+  els.bookConfirmBtn.disabled = false;
+  els.bookConfirmLabel.textContent = "Confirm booking";
+  els.bookModal.classList.remove("hidden");
+  if (savedSessionPw) {
+    els.bookConfirmBtn.focus();
+  } else {
+    els.bookPasswordInput.focus();
+  }
+}
+
+function closeBookModal() {
+  if (state.bookingInFlight) return;
+  state.pendingBooking = null;
+  hideBookError();
+  els.bookModal?.classList.add("hidden");
+}
+
+async function submitBooking(event) {
+  event.preventDefault();
+  if (state.bookingInFlight || !state.pendingBooking) return;
+
+  const bookingPassword = els.bookPasswordInput.value.trim();
+  if (!bookingPassword) {
+    showBookError("Enter your Onslow Square password to book.");
+    return;
+  }
+
+  const slotInfo = state.pendingBooking;
+  const apiBase = getLiveApiBase();
+  state.bookingInFlight = true;
+  hideBookError();
+  els.bookConfirmBtn.disabled = true;
+  els.bookCancelBtn.disabled = true;
+  els.bookConfirmLabel.textContent = "Booking...";
+
+  try {
+    const response = await fetch(`${apiBase}/book`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "X-Access-Password": state.password
+      },
+      body: JSON.stringify({
+        date: slotInfo.date,
+        displayDate: slotInfo.displayDate,
+        time: slotInfo.time,
+        court: slotInfo.court,
+        bookingPassword
+      })
+    });
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.ok) {
+      if (response.status === 401) {
+        sessionStorage.removeItem(BOOKING_SESSION_KEY);
+      }
+      throw new Error(data.error || `Booking failed (HTTP ${response.status}).`);
+    }
+
+    if (els.rememberBookPassword.checked) {
+      sessionStorage.setItem(BOOKING_SESSION_KEY, bookingPassword);
+    } else {
+      sessionStorage.removeItem(BOOKING_SESSION_KEY);
+    }
+
+    state.bookingInFlight = false;
+    closeBookModal();
+
+    const fallbackNote = data.fallbackUsed ? " (used 2nd household account — 1st was at 3/3)" : "";
+    showBanner(`Booked ${slotInfo.court} · ${slotInfo.label} · ${slotInfo.time}–${slotInfo.endTime}!${fallbackNote}`, "done");
+
+    // Refresh live grid so the booked slot immediately turns royal blue ("Ours")
+    const fresh = await fetchLiveFromWorker(state.password, { force: true }).catch(() => null);
+    if (fresh) {
+      state.snapshot = fresh;
+      renderAll();
+    }
+    setTimeout(hideBanner, 6500);
+  } catch (error) {
+    showBookError(error.message || "Could not complete booking.");
+  } finally {
+    state.bookingInFlight = false;
+    els.bookConfirmBtn.disabled = false;
+    els.bookCancelBtn.disabled = false;
+    els.bookConfirmLabel.textContent = "Confirm booking";
+  }
+}
+
 async function init() {
   const apiBase = getLiveApiBase();
 
@@ -681,6 +855,7 @@ async function init() {
 
   els.lockBtn.addEventListener("click", () => {
     localStorage.removeItem(STORAGE_KEY);
+    sessionStorage.removeItem(BOOKING_SESSION_KEY);
     state.password = "";
     state.snapshot = null;
     hideBanner();
@@ -694,13 +869,27 @@ async function init() {
     unlockWithPassword(pwd, Boolean(els.rememberPassword.checked));
   });
 
+  if (els.bookForm) {
+    els.bookForm.addEventListener("submit", submitBooking);
+    els.bookCloseBtn?.addEventListener("click", closeBookModal);
+    els.bookCancelBtn?.addEventListener("click", closeBookModal);
+    els.bookModal?.addEventListener("click", (event) => {
+      if (event.target === els.bookModal) closeBookModal();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !els.bookModal?.classList.contains("hidden")) {
+        closeBookModal();
+      }
+    });
+  }
+
   setViewMode(state.viewMode);
 
   if (apiBase) {
     els.refreshBtnLabel.textContent = "Refresh live";
     els.lockBtn.classList.remove("hidden");
     els.footerScheduleNote.textContent =
-      "Private read-only availability view. No member names or account details are displayed. Click Refresh live anytime for real-time courts.";
+      "Private availability view. Click any open green slot to book (requires your Onslow password).";
 
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved) {

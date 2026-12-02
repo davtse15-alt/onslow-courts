@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./styles.css?v=4">
+    <link rel="stylesheet" href="./styles.css?v=6">
   </head>
   <body>
     <section id="authGate" class="auth-gate hidden" aria-label="Password access">
@@ -146,7 +146,42 @@
       </footer>
     </div>
 
-    <script src="./config.js?v=5"></script>
-    <script src="./app.js?v=5" type="module"></script>
+    <div id="bookModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="bookModalTitle">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h2 id="bookModalTitle">Book court</h2>
+          <button id="bookCloseBtn" class="modal-close" type="button" aria-label="Close">×</button>
+        </div>
+
+        <div class="book-slot-summary">
+          <strong id="bookSlotLabel">Court 1 · 10:00 – 11:00</strong>
+          <span id="bookQuotaNote" class="book-quota-note"></span>
+        </div>
+
+        <form id="bookForm" class="auth-form">
+          <label class="auth-field" for="bookPasswordInput">
+            <span>Onslow password</span>
+            <input id="bookPasswordInput" type="password" autocomplete="off" placeholder="Enter your Onslow Square password" required>
+          </label>
+
+          <label class="remember-row" for="rememberBookPassword">
+            <input id="rememberBookPassword" type="checkbox" checked>
+            <span>Remember until tab closes</span>
+          </label>
+
+          <p id="bookError" class="auth-error hidden" role="alert"></p>
+
+          <div class="modal-actions">
+            <button id="bookCancelBtn" class="lock-button" type="button">Cancel</button>
+            <button id="bookConfirmBtn" class="refresh-button" type="submit">
+              <span id="bookConfirmLabel">Confirm booking</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <script src="./config.js?v=6"></script>
+    <script src="./app.js?v=6" type="module"></script>
   </body>
 </html>
