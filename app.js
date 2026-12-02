@@ -748,19 +748,13 @@ function openBookModal(slotInfo) {
         ? `Household limit: ${totalMine} of ${maxSlots} bookings used (may be rejected unless one is cancelled).`
         : `Household bookings: ${totalMine} of ${maxSlots} used (3 max per account; auto-selects an open account).`;
   } else {
-    els.bookQuotaNote.textContent = "Requires your Onslow Square password to confirm.";
+    els.bookQuotaNote.textContent = "Confirm to book this court now.";
   }
 
-  const savedSessionPw = sessionStorage.getItem(BOOKING_SESSION_KEY) || "";
-  els.bookPasswordInput.value = savedSessionPw;
   els.bookConfirmBtn.disabled = false;
   els.bookConfirmLabel.textContent = "Confirm booking";
   els.bookModal.classList.remove("hidden");
-  if (savedSessionPw) {
-    els.bookConfirmBtn.focus();
-  } else {
-    els.bookPasswordInput.focus();
-  }
+  els.bookConfirmBtn.focus();
 }
 
 function closeBookModal() {
@@ -773,12 +767,6 @@ function closeBookModal() {
 async function submitBooking(event) {
   event.preventDefault();
   if (state.bookingInFlight || !state.pendingBooking) return;
-
-  const bookingPassword = els.bookPasswordInput.value.trim();
-  if (!bookingPassword) {
-    showBookError("Enter your Onslow Square password to book.");
-    return;
-  }
 
   const slotInfo = state.pendingBooking;
   const apiBase = getLiveApiBase();
@@ -800,23 +788,13 @@ async function submitBooking(event) {
         date: slotInfo.date,
         displayDate: slotInfo.displayDate,
         time: slotInfo.time,
-        court: slotInfo.court,
-        bookingPassword
+        court: slotInfo.court
       })
     });
 
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.ok) {
-      if (response.status === 401) {
-        sessionStorage.removeItem(BOOKING_SESSION_KEY);
-      }
       throw new Error(data.error || `Booking failed (HTTP ${response.status}).`);
-    }
-
-    if (els.rememberBookPassword.checked) {
-      sessionStorage.setItem(BOOKING_SESSION_KEY, bookingPassword);
-    } else {
-      sessionStorage.removeItem(BOOKING_SESSION_KEY);
     }
 
     state.bookingInFlight = false;
@@ -889,7 +867,7 @@ async function init() {
     els.refreshBtnLabel.textContent = "Refresh live";
     els.lockBtn.classList.remove("hidden");
     els.footerScheduleNote.textContent =
-      "Private availability view. Click any open green slot to book (requires your Onslow password).";
+      "Private availability view. Click any open green slot to book.";
 
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved) {
