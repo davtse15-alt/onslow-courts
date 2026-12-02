@@ -275,23 +275,40 @@ function renderSummary() {
   }
   if (showMineCard) {
     els.totalMineValue.textContent = `${totalMine} ${totalMine === 1 ? "hour" : "hours"}`;
+    const statuses = Array.isArray(snapshot.accountStatuses) ? snapshot.accountStatuses : [];
+    const failedAccounts = statuses
+      .map((reason, idx) => (reason && reason !== "ok" ? `Account ${idx + 1} (${reason})` : null))
+      .filter(Boolean);
     const nextMine = findNextByStatus(snapshot, state.selectedCourt, "mine");
+
     if (nextMine) {
       const dayPrefix = nextMine.dayIndex <= 1
         ? dayHeadingLabel(nextMine.day, nextMine.dayIndex)
         : nextMine.day.label;
-      els.nextMineSub.textContent = `Next: ${dayPrefix} ${nextMine.slot.time}`;
+      els.nextMineSub.textContent = failedAccounts.length
+        ? `Next: ${dayPrefix} ${nextMine.slot.time} · ${failedAccounts.join(", ")}`
+        : `Next: ${dayPrefix} ${nextMine.slot.time}`;
       els.jumpMineBtn.classList.remove("hidden");
       els.jumpMineBtn.onclick = () => {
         state.selectedDayIndex = nextMine.dayIndex;
         setViewMode("day");
       };
+    } else if (failedAccounts.length) {
+      els.nextMineSub.textContent = `Login issue: ${failedAccounts.join(", ")}`;
+      els.jumpMineBtn.classList.add("hidden");
     } else if (accountsConfigured > 0 && accountsChecked < accountsConfigured) {
       els.nextMineSub.textContent = `Login check: ${accountsChecked}/${accountsConfigured} accounts OK`;
       els.jumpMineBtn.classList.add("hidden");
     } else {
       els.nextMineSub.textContent = "None booked in next 8 days";
       els.jumpMineBtn.classList.add("hidden");
+    }
+
+    if (failedAccounts.length && !state.refreshInFlight) {
+      showBanner(
+        `Could not log into ${failedAccounts.join(", ")} — check ONSLOW_USERNAME/PASSWORD secrets in Cloudflare.`,
+        "error"
+      );
     }
   }
 
