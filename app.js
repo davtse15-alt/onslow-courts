@@ -16,7 +16,9 @@ const state = {
   availableOnly: false,
   refreshInFlight: false,
   pendingBooking: null,
-  bookingInFlight: false
+  bookingInFlight: false,
+  pendingCancel: null,
+  cancelInFlight: false
 };
 
 const els = {
@@ -63,7 +65,16 @@ const els = {
   bookCloseBtn: document.getElementById("bookCloseBtn"),
   bookCancelBtn: document.getElementById("bookCancelBtn"),
   bookConfirmBtn: document.getElementById("bookConfirmBtn"),
-  bookConfirmLabel: document.getElementById("bookConfirmLabel")
+  bookConfirmLabel: document.getElementById("bookConfirmLabel"),
+  cancelModal: document.getElementById("cancelModal"),
+  cancelForm: document.getElementById("cancelForm"),
+  cancelSlotLabel: document.getElementById("cancelSlotLabel"),
+  cancelQuotaNote: document.getElementById("cancelQuotaNote"),
+  cancelError: document.getElementById("cancelError"),
+  cancelCloseBtn: document.getElementById("cancelCloseBtn"),
+  cancelKeepBtn: document.getElementById("cancelKeepBtn"),
+  cancelConfirmBtn: document.getElementById("cancelConfirmBtn"),
+  cancelConfirmLabel: document.getElementById("cancelConfirmLabel")
 };
 
 function getLiveApiBase() {
@@ -412,9 +423,14 @@ function renderWeekView() {
               const label = status === "available" ? time : statusDisplayText(status, { compact: true });
               const tooltip = status === "available" && canBook
                 ? `Click to book ${courtName} · ${day.label} · ${time}–${slot?.endTime || ""}`
-                : `${day.label} · ${time}–${slot?.endTime || ""} · ${courtName}: ${statusDisplayText(status)}`;
+                : status === "mine" && canBook
+                  ? `Click to cancel our booking · ${courtName} · ${day.label} · ${time}–${slot?.endTime || ""}`
+                  : `${day.label} · ${time}–${slot?.endTime || ""} · ${courtName}: ${statusDisplayText(status)}`;
               if (status === "available" && canBook) {
                 return `<td><button type="button" class="slot-cell status-available slot-bookable ${dimmed}" title="${escapeHtml(tooltip)}" data-book-date="${escapeHtml(day.date)}" data-book-display="${escapeHtml(day.displayDate)}" data-book-label="${escapeHtml(day.label)}" data-book-time="${escapeHtml(time)}" data-book-end="${escapeHtml(slot?.endTime || "")}" data-book-court="${escapeHtml(courtName)}">${escapeHtml(label)}</button></td>`;
+              }
+              if (status === "mine" && canBook) {
+                return `<td><button type="button" class="slot-cell status-mine slot-cancellable ${dimmed}" title="${escapeHtml(tooltip)}" data-cancel-date="${escapeHtml(day.date)}" data-cancel-display="${escapeHtml(day.displayDate)}" data-cancel-label="${escapeHtml(day.label)}" data-cancel-time="${escapeHtml(time)}" data-cancel-end="${escapeHtml(slot?.endTime || "")}" data-cancel-court="${escapeHtml(courtName)}">${escapeHtml(label)}</button></td>`;
               }
               return `<td><div class="slot-cell status-${escapeHtml(status)} ${dimmed}" title="${escapeHtml(tooltip)}">${escapeHtml(label)}</div></td>`;
             })
@@ -462,7 +478,7 @@ function renderWeekView() {
     });
   });
 
-  bindBookableSlotButtons();
+  bindSlotActionButtons();
 }
 
 function renderDayView() {
@@ -521,6 +537,21 @@ function renderDayView() {
                     </button>
                   </li>`;
               }
+              if (slot.effectiveStatus === "mine" && canBook) {
+                return `
+                  <li>
+                    <button type="button" class="day-slot-row status-mine slot-cancellable"
+                      data-cancel-date="${escapeHtml(activeDay.date)}"
+                      data-cancel-display="${escapeHtml(activeDay.displayDate)}"
+                      data-cancel-label="${escapeHtml(activeDay.label)}"
+                      data-cancel-time="${escapeHtml(slot.time)}"
+                      data-cancel-end="${escapeHtml(slot.endTime)}"
+                      data-cancel-court="${escapeHtml(court.name)}">
+                      <span class="day-slot-time">${escapeHtml(slot.time)} – ${escapeHtml(slot.endTime)}</span>
+                      <span class="day-slot-status">Booked by us · Cancel ×</span>
+                    </button>
+                  </li>`;
+              }
               return `
                 <li class="day-slot-row status-${escapeHtml(slot.effectiveStatus)}">
                   <span class="day-slot-time">${escapeHtml(slot.time)} – ${escapeHtml(slot.endTime)}</span>
@@ -572,7 +603,7 @@ function renderDayView() {
     });
   });
 
-  bindBookableSlotButtons();
+  bindSlotActionButtons();
 }
 
 function setViewMode(mode) {
@@ -605,9 +636,13 @@ function renderAll() {
   renderSchedule();
 }
 
-async function fetchLiveFromWorker(password, { force = false } = {}) {
+async function fetchLiveFromWorker(password, { force = false, fresh = false } = {}) {
   const apiBase = getLiveApiBase();
-  const url = `${apiBase}/availability${force ? "?force=1" : ""}`;
+  const params = new URLSearchParams();
+  if (force) params.set("force", "1");
+  if (fresh) params.set("fresh", "1");
+  const qs = params.toString();
+  const url = `${apiBase}/availability${qs ? `?${qs}` : ""}`;
   const response = await fetch(url, {
     method: "GET",
     cache: "no-store",
@@ -708,7 +743,37 @@ async function unlockWithPassword(password, remember) {
   }
 }
 
-function bindBookableSlotButtons() {
+function countActiveMineSlots(snapshot) {
+  let count = 0;
+  for (const day of snapshot?.days || []) {
+    for (const court of day.courts || []) {
+      for (const slot of court.slots || []) {
+        if (effectiveSlotStatus(day, slot) === "mine") count += 1;
+      }
+    }
+  }
+  return count;
+}
+
+function applyOptimisticSlotStatus(slotInfo, nextStatus) {
+  if (!state.snapshot?.days) return;
+  for (const day of state.snapshot.days) {
+    if (day.date !== slotInfo.date && day.displayDate !== slotInfo.displayDate) continue;
+    for (const court of day.courts || []) {
+      if (court.name !== slotInfo.court) continue;
+      for (const slot of court.slots || []) {
+        if (slot.time === slotInfo.time) {
+          slot.status = nextStatus;
+        }
+      }
+    }
+  }
+  if (state.snapshot.summary) {
+    state.snapshot.summary.totalMine = countActiveMineSlots(state.snapshot);
+  }
+}
+
+function bindSlotActionButtons() {
   els.scheduleMount.querySelectorAll("[data-book-display]").forEach((btn) => {
     btn.addEventListener("click", () => {
       openBookModal({
@@ -718,6 +783,19 @@ function bindBookableSlotButtons() {
         time: btn.dataset.bookTime || "",
         endTime: btn.dataset.bookEnd || "",
         court: btn.dataset.bookCourt || "Court 1"
+      });
+    });
+  });
+
+  els.scheduleMount.querySelectorAll("[data-cancel-display]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      openCancelModal({
+        date: btn.dataset.cancelDate || "",
+        displayDate: btn.dataset.cancelDisplay || "",
+        label: btn.dataset.cancelLabel || "",
+        time: btn.dataset.cancelTime || "",
+        endTime: btn.dataset.cancelEnd || "",
+        court: btn.dataset.cancelCourt || "Court 1"
       });
     });
   });
@@ -733,14 +811,14 @@ function hideBookError() {
 }
 
 function openBookModal(slotInfo) {
-  if (!els.bookModal || state.bookingInFlight) return;
+  if (!els.bookModal || state.bookingInFlight || state.cancelInFlight) return;
   state.pendingBooking = slotInfo;
   hideBookError();
 
   els.bookSlotLabel.textContent = `${slotInfo.court} · ${slotInfo.label} · ${slotInfo.time} – ${slotInfo.endTime}`;
 
   const accountsConfigured = Number(state.snapshot?.accountsConfigured || 0);
-  const totalMine = Number(state.snapshot?.summary?.totalMine || 0);
+  const totalMine = countActiveMineSlots(state.snapshot);
   if (accountsConfigured > 0) {
     const maxSlots = accountsConfigured * 3;
     els.bookQuotaNote.textContent =
@@ -752,6 +830,7 @@ function openBookModal(slotInfo) {
   }
 
   els.bookConfirmBtn.disabled = false;
+  els.bookCancelBtn.disabled = false;
   els.bookConfirmLabel.textContent = "Confirm booking";
   els.bookModal.classList.remove("hidden");
   els.bookConfirmBtn.focus();
@@ -799,12 +878,14 @@ async function submitBooking(event) {
 
     state.bookingInFlight = false;
     closeBookModal();
+    applyOptimisticSlotStatus(slotInfo, "mine");
+    renderAll();
 
     const fallbackNote = data.fallbackUsed ? " (used 2nd household account — 1st was at 3/3)" : "";
     showBanner(`Booked ${slotInfo.court} · ${slotInfo.label} · ${slotInfo.time}–${slotInfo.endTime}!${fallbackNote}`, "done");
 
-    // Refresh live grid so the booked slot immediately turns royal blue ("Ours")
-    const fresh = await fetchLiveFromWorker(state.password, { force: true }).catch(() => null);
+    // Refresh live grid so all 8 days stay reconciled with Onslow Square
+    const fresh = await fetchLiveFromWorker(state.password, { force: true, fresh: true }).catch(() => null);
     if (fresh) {
       state.snapshot = fresh;
       renderAll();
@@ -817,6 +898,104 @@ async function submitBooking(event) {
     els.bookConfirmBtn.disabled = false;
     els.bookCancelBtn.disabled = false;
     els.bookConfirmLabel.textContent = "Confirm booking";
+  }
+}
+
+function showCancelError(message) {
+  els.cancelError.textContent = message;
+  els.cancelError.classList.remove("hidden");
+}
+
+function hideCancelError() {
+  els.cancelError.classList.add("hidden");
+}
+
+function openCancelModal(slotInfo) {
+  if (!els.cancelModal || state.cancelInFlight || state.bookingInFlight) return;
+  state.pendingCancel = slotInfo;
+  hideCancelError();
+
+  els.cancelSlotLabel.textContent = `${slotInfo.court} · ${slotInfo.label} · ${slotInfo.time} – ${slotInfo.endTime}`;
+  els.cancelConfirmBtn.disabled = false;
+  els.cancelKeepBtn.disabled = false;
+  els.cancelConfirmLabel.textContent = "Cancel booking";
+  els.cancelModal.classList.remove("hidden");
+  els.cancelKeepBtn.focus();
+}
+
+function closeCancelModal() {
+  if (state.cancelInFlight) return;
+  state.pendingCancel = null;
+  hideCancelError();
+  els.cancelModal?.classList.add("hidden");
+}
+
+async function submitCancel(event) {
+  event.preventDefault();
+  if (state.cancelInFlight || !state.pendingCancel) return;
+
+  const slotInfo = state.pendingCancel;
+  const apiBase = getLiveApiBase();
+  state.cancelInFlight = true;
+  hideCancelError();
+  els.cancelConfirmBtn.disabled = true;
+  els.cancelKeepBtn.disabled = true;
+  els.cancelConfirmLabel.textContent = "Cancelling...";
+
+  try {
+    const response = await fetch(`${apiBase}/cancel`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "X-Access-Password": state.password
+      },
+      body: JSON.stringify({
+        date: slotInfo.date,
+        displayDate: slotInfo.displayDate,
+        time: slotInfo.time,
+        court: slotInfo.court
+      })
+    });
+
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 404 && data.code === "booking-not-found") {
+      state.cancelInFlight = false;
+      closeCancelModal();
+      showBanner("That booking was already cancelled — refreshing schedule...", "done");
+      const fresh = await fetchLiveFromWorker(state.password, { force: true, fresh: true }).catch(() => null);
+      if (fresh) {
+        state.snapshot = fresh;
+        renderAll();
+      }
+      setTimeout(hideBanner, 5500);
+      return;
+    }
+
+    if (!response.ok || !data.ok) {
+      throw new Error(data.error || `Cancellation failed (HTTP ${response.status}).`);
+    }
+
+    state.cancelInFlight = false;
+    closeCancelModal();
+    applyOptimisticSlotStatus(slotInfo, "available");
+    renderAll();
+
+    showBanner(`Cancelled ${slotInfo.court} · ${slotInfo.label} · ${slotInfo.time}–${slotInfo.endTime}.`, "done");
+
+    const fresh = await fetchLiveFromWorker(state.password, { force: true, fresh: true }).catch(() => null);
+    if (fresh) {
+      state.snapshot = fresh;
+      renderAll();
+    }
+    setTimeout(hideBanner, 6500);
+  } catch (error) {
+    showCancelError(error.message || "Could not cancel booking.");
+  } finally {
+    state.cancelInFlight = false;
+    els.cancelConfirmBtn.disabled = false;
+    els.cancelKeepBtn.disabled = false;
+    els.cancelConfirmLabel.textContent = "Cancel booking";
   }
 }
 
@@ -854,12 +1033,22 @@ async function init() {
     els.bookModal?.addEventListener("click", (event) => {
       if (event.target === els.bookModal) closeBookModal();
     });
-    document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && !els.bookModal?.classList.contains("hidden")) {
-        closeBookModal();
-      }
+  }
+
+  if (els.cancelForm) {
+    els.cancelForm.addEventListener("submit", submitCancel);
+    els.cancelCloseBtn?.addEventListener("click", closeCancelModal);
+    els.cancelKeepBtn?.addEventListener("click", closeCancelModal);
+    els.cancelModal?.addEventListener("click", (event) => {
+      if (event.target === els.cancelModal) closeCancelModal();
     });
   }
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    if (!els.bookModal?.classList.contains("hidden")) closeBookModal();
+    if (!els.cancelModal?.classList.contains("hidden")) closeCancelModal();
+  });
 
   setViewMode(state.viewMode);
 
@@ -867,7 +1056,7 @@ async function init() {
     els.refreshBtnLabel.textContent = "Refresh live";
     els.lockBtn.classList.remove("hidden");
     els.footerScheduleNote.textContent =
-      "Private availability view. Click any open green slot to book.";
+      "Private availability view. Click any green slot to book, or any blue 'Ours' slot to cancel.";
 
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved) {
